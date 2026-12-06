@@ -6,9 +6,9 @@ service cloud.firestore {
     function active(uid) {
       return exists(/databases/$(database)/documents/subscriptions/$(uid))
         && (!('blocked' in sub(uid)) || sub(uid).blocked == false)
-        && (('paidUntil' in sub(uid) && sub(uid).paidUntil is timestamp)
+        && ((('paidUntil' in sub(uid) && sub(uid).paidUntil is timestamp)
           ? request.time < sub(uid).paidUntil
-          : request.time < sub(uid).createdAt + duration.value(15, 'd'));
+          : request.time < sub(uid).createdAt + duration.value(15, 'd')));
     }
     match /subscriptions/{uid} {
       allow get: if own(uid);
