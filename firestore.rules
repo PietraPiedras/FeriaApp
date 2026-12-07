@@ -1,6 +1,15 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+    match /admins/{uid} {
+      allow get: if own(uid);
+      allow list, create, update, delete: if false;
+    }
     function own(uid) { return request.auth != null && request.auth.uid == uid; }
     function sub(uid) { return get(/databases/$(database)/documents/subscriptions/$(uid)).data; }
     function active(uid) {
@@ -11,11 +20,25 @@ service cloud.firestore {
           : request.time < sub(uid).createdAt + duration.value(15, 'd')));
     }
     match /subscriptions/{uid} {
-      allow get: if own(uid);
+      allow get: if own(uid) || admin();
+      allow list: if admin();
       allow create: if own(uid)
-        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.keys().hasOnly(['createdAt','email','lastSeenAt','name'])
+        && (!('email' in request.resource.data) || request.resource.data.email == request.auth.token.email)
+        && (!('lastSeenAt' in request.resource.data) || request.resource.data.lastSeenAt == request.time)
+        && (!('name' in request.resource.data) || request.resource.data.name is string)
         && request.resource.data.createdAt == request.time;
-      allow list, update, delete: if false;
+      allow update: if (admin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidUntil','blocked','lastPaymentAt'])
+        && (!('paidUntil' in request.resource.data) || request.resource.data.paidUntil is timestamp)
+        && (!('blocked' in request.resource.data) || request.resource.data.blocked is bool)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastPaymentAt']) || request.resource.data.lastPaymentAt == request.time))
+        || (own(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','name','lastSeenAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.name is string
+        && request.resource.data.lastSeenAt == request.time);
+      allow delete: if false;
     }
     match /businesses/{uid} {
       function valid() {
