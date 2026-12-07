@@ -37,7 +37,7 @@ html[data-theme="dark"] .theme-toggle .moon{display:none}html[data-theme="dark"]
 </style><script>(function(){const root=document.documentElement,key="feriaapp-theme";let saved;try{saved=localStorage.getItem(key)}catch(e){}root.dataset.theme=saved==="dark"||saved==="light"?saved:(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.addEventListener("DOMContentLoaded",function(){const b=document.getElementById("theme-toggle");function sync(){const dark=root.dataset.theme==="dark";b.querySelector("span").textContent=dark?"Claro":"Oscuro";b.setAttribute("aria-label",dark?"Cambiar a modo claro":"Cambiar a modo oscuro");b.setAttribute("aria-pressed",String(dark))}sync();b.addEventListener("click",function(){root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";try{localStorage.setItem(key,root.dataset.theme)}catch(e){}sync()})})})();</script><header><div><h1>FeriaApp</h1><small id="brand"></small></div><div class="header-tools"><button type="button" class="theme-toggle" id="theme-toggle" aria-label="Cambiar tema"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>Oscuro</span></button><small>Versión nube · 0.5</small></div></header><main><nav id="nav"></nav><div id="view"></div></main><script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
-import {getFirestore,doc,getDocFromServer,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+import {getFirestore,doc,getDocFromServer,runTransaction,serverTimestamp,updateDoc} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyByODhVj4S3qApKK1CwubCBcWHY3zoD4w4",authDomain:"feriapp-35fc3.firebaseapp.com",projectId:"feriapp-35fc3",storageBucket:"feriapp-35fc3.firebasestorage.app",messagingSenderId:"347087703924",appId:"1:347087703924:web:1bc1e5c40433334b77a621"});
 const auth=getAuth(app), store=getFirestore(app);let user=null,revision=0,sub=null,busy=false,epoch=0;
 
@@ -48,7 +48,7 @@ async function save(next){
  const u=user.uid,expected=revision,ref=doc(store,"businesses",u);busy=true;
  document.querySelectorAll("main button").forEach(b=>b.disabled=true);
  try{await runTransaction(store,async tx=>{let snap=await tx.get(ref);if((snap.exists()?snap.data().revision:0)!==expected)throw Error("conflict");tx.set(ref,{state:next,revision:expected+1})});
- if(user?.uid===u){db=next;revision=expected+1;render()}return true;
+ if(user?.uid===u){db=next;revision=expected+1;render();if(user?.uid===u)updateDoc(doc(store,'subscriptions',u),{email:user.email,name:next.name,lastSeenAt:serverTimestamp()}).catch(()=>{})}return true;
  }catch(e){if(user?.uid===u){alert(e.message==="conflict"?"Otro dispositivo modificó los datos. Se recargará la información; repetí la operación.":"No se guardó. Revisá conexión y vigencia de la suscripción.");await load(user)}return false}
  finally{busy=false;document.querySelectorAll("main button").forEach(b=>b.disabled=false)}
 }
@@ -85,6 +85,7 @@ async function load(u){
  const [s,b]=await Promise.all([getDocFromServer(ref),getDocFromServer(doc(store,"businesses",u.uid))]);
  if(seq!==epoch||auth.currentUser?.uid!==u.uid)return;
  sub=s.data();db=b.exists()?b.data().state:initial();revision=b.exists()?b.data().revision:0;edit=null;render();
+ try{await updateDoc(ref,{email:u.email,name:db.name,lastSeenAt:serverTimestamp()})}catch(e){console.warn('Metadatos de administración pendientes',e.code)}
  }catch(e){if(seq!==epoch)return;$("view").textContent="No se pudo conectar con Firebase: "+(e.code||e.message);$("nav").innerHTML='<button id="retry">Reintentar</button><button id="exit">Salir</button>';$("retry").onclick=()=>load(u);$("exit").onclick=()=>signOut(auth)}
 }
 onAuthStateChanged(auth,u=>{epoch++;user=u;db=initial();revision=0;sub=null;tab="Inicio";if(u)load(u);else loginScreen()});
